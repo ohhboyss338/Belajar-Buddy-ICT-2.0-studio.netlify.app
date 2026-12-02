@@ -4,7 +4,12 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronDown,
+  Cpu,
   LogOut,
+  Megaphone,
+  MessageSquare,
+  PauseCircle,
+  RefreshCw,
   ShieldCheck,
   Trophy,
   X
@@ -27,8 +32,11 @@ import { QuizArena } from './components/QuizArena.tsx';
 import { QuizResultsView } from './components/QuizResultsView.tsx';
 import { RankingsView } from './components/RankingsView.tsx';
 import { TeacherAdminView } from './components/TeacherAdminView.tsx';
+import { Hardware3DLab } from './components/Hardware3DLab.tsx';
+import { FriendsChatView } from './components/FriendsChatView.tsx';
+import { chatApi } from './lib/chatApi.ts';
 
-type AppView = 'learn' | 'rankings' | 'admin';
+type AppView = 'learn' | 'hardware3d' | 'rankings' | 'chat' | 'admin';
 
 export default function App() {
   const [user, setUser] = useState<PublicUser | null>(null);
@@ -46,7 +54,17 @@ export default function App() {
       'byte_blaster',
       'circuit_grid',
       'tower_climb'
-    ]
+    ],
+    maintenanceMode: false,
+    maintenanceMessage:
+      'Classroom workspace is currently paused by your teacher. Please check back shortly.',
+    announcementText: '',
+    allowStudentSignups: true,
+    showPublicRankings: true,
+    allowedQuestionFilter: 'all',
+    defaultQuestionCount: 10,
+    maxQuestionCount: 55,
+    secondsPerQuestion: 30
   });
   const [loadingTopics, setLoadingTopics] = useState(false);
   const [selectedTopicId, setSelectedTopicId] = useState<number>(1);
@@ -54,6 +72,8 @@ export default function App() {
   const [activeSession, setActiveSession] = useState<QuizStartResponse | null>(null);
   const [lastResult, setLastResult] = useState<QuizSubmitResponse | null>(null);
   const [rankingsTopicId, setRankingsTopicId] = useState<number | null>(null);
+  const [hardwareTopicFilter, setHardwareTopicFilter] = useState<number | null>(null);
+  const [pendingFriendRequests, setPendingFriendRequests] = useState(0);
   const [appError, setAppError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -111,6 +131,26 @@ export default function App() {
     if (user) {
       void refreshTopics();
     }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) {
+      setPendingFriendRequests(0);
+      return;
+    }
+    const unsub = chatApi.subscribeFriendships(
+      user.id,
+      (items) => {
+        const incomingCount = items.filter(
+          (f) => f.status === 'pending' && f.recipientId === user.id
+        ).length;
+        setPendingFriendRequests(incomingCount);
+      },
+      () => {
+        // Handled explicitly inside FriendsChatView when active
+      }
+    );
+    return () => unsub();
   }, [user]);
 
   const activeTopic = useMemo(() => {
@@ -221,11 +261,11 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#071716] flex flex-col text-[#E9F5F2]">
-      {/* Three-Zone Top Bar */}
+      {/* Three-Zone Top Bar (wraps cleanly into no-swipe grid on phones) */}
       <header className="border-b border-[#1E4D48] bg-[#0B2220] sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-6 py-3.5 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-3 md:gap-6">
           {/* Zone 1: Brand Wordmark */}
-          <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
+          <div className="order-1 flex items-center gap-2.5 whitespace-nowrap shrink-0">
             <svg
               width="28"
               height="28"
@@ -243,13 +283,25 @@ export default function App() {
                 strokeLinecap="round"
               />
             </svg>
-            <span className="font-display text-lg font-bold tracking-tight text-[#E9F5F2]">
+            <span className="font-display text-base sm:text-lg font-bold tracking-tight text-[#E9F5F2]">
               BelajarBuddy ICT
             </span>
           </div>
 
-          {/* Zone 2: Concise Navigation Links */}
-          <nav className="flex items-center gap-2 overflow-x-auto">
+          {/* Zone 3: Primary Log Out Action (top-right on phones, right-aligned on desktop) */}
+          <div className="order-2 md:order-3 shrink-0">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="px-3 sm:px-3.5 py-2 rounded-lg border border-[#255A54] bg-[#0E2927] hover:bg-[#153D39] text-xs sm:text-sm font-medium text-[#E9F5F2] flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              <LogOut className="w-4 h-4 shrink-0 text-[#5EEAD4]" />
+              <span>Log Out</span>
+            </button>
+          </div>
+
+          {/* Zone 2: No-Swipe Navigation Tabs */}
+          <nav className="order-3 md:order-2 w-full md:w-auto grid grid-cols-2 sm:grid-cols-3 md:flex md:flex-wrap items-center gap-1.5 sm:gap-2 pt-1 md:pt-0 border-t border-[#163B37] md:border-t-0">
             <button
               type="button"
               onClick={() => {
@@ -257,31 +309,77 @@ export default function App() {
                 setActiveSession(null);
                 setAppError(null);
               }}
-              className={`px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center justify-center md:justify-start gap-1.5 sm:gap-2 transition-colors whitespace-nowrap cursor-pointer ${
                 view === 'learn'
                   ? 'bg-[#133C38] text-[#5EEAD4]'
-                  : 'text-[#98BEB6] hover:bg-[#133633] hover:text-[#E9F5F2]'
+                  : 'bg-[#091E1C] md:bg-transparent text-[#98BEB6] hover:bg-[#133633] hover:text-[#E9F5F2]'
               }`}
             >
               <BookOpen className="w-4 h-4 shrink-0" />
-              <span>Mind Maps & Quiz</span>
+              <span>
+                Mind Maps<span className="hidden sm:inline"> &amp; Quiz</span>
+              </span>
             </button>
 
             <button
               type="button"
               onClick={() => {
-                setView('rankings');
+                setHardwareTopicFilter(null);
+                setView('hardware3d');
                 setActiveSession(null);
                 setAppError(null);
               }}
-              className={`px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                view === 'rankings'
+              className={`px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center justify-center md:justify-start gap-1.5 sm:gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+                view === 'hardware3d'
                   ? 'bg-[#133C38] text-[#5EEAD4]'
-                  : 'text-[#98BEB6] hover:bg-[#133633] hover:text-[#E9F5F2]'
+                  : 'bg-[#091E1C] md:bg-transparent text-[#98BEB6] hover:bg-[#133633] hover:text-[#E9F5F2]'
               }`}
             >
-              <Trophy className="w-4 h-4 shrink-0" />
-              <span>Rankings</span>
+              <Cpu className="w-4 h-4 shrink-0" />
+              <span>
+                3D Hardware<span className="hidden sm:inline"> Lab</span>
+              </span>
+            </button>
+
+            {(user.role === 'teacher' || settings.showPublicRankings !== false) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setView('rankings');
+                  setActiveSession(null);
+                  setAppError(null);
+                }}
+                className={`px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center justify-center md:justify-start gap-1.5 sm:gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+                  view === 'rankings'
+                    ? 'bg-[#133C38] text-[#5EEAD4]'
+                    : 'bg-[#091E1C] md:bg-transparent text-[#98BEB6] hover:bg-[#133633] hover:text-[#E9F5F2]'
+                }`}
+              >
+                <Trophy className="w-4 h-4 shrink-0" />
+                <span>Rankings</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setView('chat');
+                setActiveSession(null);
+                setAppError(null);
+              }}
+              className={`px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center justify-center md:justify-start gap-1.5 sm:gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+                view === 'chat'
+                  ? 'bg-[#133C38] text-[#5EEAD4]'
+                  : 'bg-[#091E1C] md:bg-transparent text-[#98BEB6] hover:bg-[#133633] hover:text-[#E9F5F2]'
+              }`}
+            >
+              <MessageSquare className="w-4 h-4 shrink-0" />
+              <span>Friends &amp; Chat</span>
+              {pendingFriendRequests > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-[#14B8A6] text-[#051B19] font-mono text-[11px] font-bold leading-none">
+                  {pendingFriendRequests}
+                </span>
+              )}
             </button>
 
             {user.role === 'teacher' && (
@@ -292,10 +390,10 @@ export default function App() {
                   setActiveSession(null);
                   setAppError(null);
                 }}
-                className={`px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`col-span-2 sm:col-span-1 px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center justify-center md:justify-start gap-1.5 sm:gap-2 transition-colors whitespace-nowrap cursor-pointer ${
                   view === 'admin'
                     ? 'bg-[#14B8A6] text-[#051B19] font-semibold'
-                    : 'text-[#98BEB6] hover:bg-[#133633] hover:text-[#E9F5F2]'
+                    : 'bg-[#091E1C] md:bg-transparent text-[#98BEB6] hover:bg-[#133633] hover:text-[#E9F5F2]'
                 }`}
               >
                 <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -303,18 +401,6 @@ export default function App() {
               </button>
             )}
           </nav>
-
-          {/* Zone 3: Primary Log Out Action */}
-          <div className="shrink-0">
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="px-3.5 py-2 rounded-lg border border-[#255A54] bg-[#0E2927] hover:bg-[#153D39] text-sm font-medium text-[#E9F5F2] flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-            >
-              <LogOut className="w-4 h-4 shrink-0 text-[#5EEAD4]" />
-              <span>Log Out</span>
-            </button>
-          </div>
         </div>
       </header>
 
@@ -339,25 +425,69 @@ export default function App() {
           </div>
         )}
 
-        {view === 'learn' && activeSession && (
-          <QuizArena
-            session={activeSession}
-            onComplete={(res) => void handleQuizComplete(res)}
-            onCancel={() => setActiveSession(null)}
-          />
+        {settings.announcementText && settings.announcementText.trim() && (
+          <div className="max-w-7xl mx-auto px-6 pt-6">
+            <div className="px-4 py-3 rounded-xl bg-[#0D3833] border border-[#1F6B62] text-[#99F6E4] text-sm flex items-start gap-2.5">
+              <Megaphone className="w-4 h-4 text-[#5EEAD4] shrink-0 mt-0.5" />
+              <div>
+                <span className="font-semibold text-[#E9F5F2] mr-1.5">
+                  Teacher Notice:
+                </span>
+                <span>{settings.announcementText}</span>
+              </div>
+            </div>
+          </div>
         )}
 
-        {view === 'learn' && !activeSession && lastResult && (
-          <QuizResultsView
-            result={lastResult}
-            onBackToLearn={() => setLastResult(null)}
-            onViewRankings={() => {
-              setRankingsTopicId(lastResult.topicId);
-              setLastResult(null);
-              setView('rankings');
-            }}
-          />
-        )}
+        {user.role !== 'teacher' && settings.maintenanceMode ? (
+          <div className="max-w-2xl mx-auto px-6 py-16">
+            <div className="bg-[#0E2927] border border-[#1E4D48] rounded-2xl p-8 text-center space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-[#291E0B] border border-[#785314] text-[#FBBF24] flex items-center justify-center mx-auto">
+                <PauseCircle className="w-6 h-6" />
+              </div>
+              <h1 className="font-display text-2xl font-bold text-[#E9F5F2]">
+                Classroom Workspace Paused
+              </h1>
+              <p className="text-sm text-[#B5D5CE] leading-relaxed">
+                {settings.maintenanceMessage ||
+                  'Your teacher has temporarily paused student access to the workspace. Please check back shortly.'}
+              </p>
+              <div className="pt-2 flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void refreshTopics()}
+                  className="px-4 py-2 rounded-lg bg-[#14B8A6] hover:bg-[#0D9488] text-[#051B19] text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Check Again</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
+            {view === 'learn' && activeSession && (
+              <QuizArena
+                session={activeSession}
+                onComplete={(res) => void handleQuizComplete(res)}
+                onCancel={() => setActiveSession(null)}
+              />
+            )}
+
+            {view === 'learn' && !activeSession && lastResult && (
+              <QuizResultsView
+                result={lastResult}
+                showRankingsButton={
+                  user.role === 'teacher' || settings.showPublicRankings !== false
+                }
+                onBackToLearn={() => setLastResult(null)}
+                onViewRankings={() => {
+                  setRankingsTopicId(lastResult.topicId);
+                  setLastResult(null);
+                  setView('rankings');
+                }}
+              />
+            )}
 
         {view === 'learn' && !activeSession && !lastResult && (
           <div className="max-w-7xl mx-auto px-6 py-8 space-y-6">
@@ -453,6 +583,22 @@ export default function App() {
                         {activeTopic.questionCounts.fill_blank} Fill Blank
                       </strong>
                     </span>
+                    {activeTopic.id >= 1 && activeTopic.id <= 4 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHardwareTopicFilter(activeTopic.id);
+                            setView('hardware3d');
+                          }}
+                          className="font-sans font-semibold text-[#5EEAD4] hover:text-[#99F6E4] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Cpu className="w-3.5 h-3.5" />
+                          <span>Explore 3D Hardware</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -478,7 +624,12 @@ export default function App() {
           </div>
         )}
 
-        {view === 'rankings' && (
+        {view === 'hardware3d' && (
+          <Hardware3DLab initialTopicFilter={hardwareTopicFilter} />
+        )}
+
+        {view === 'rankings' &&
+          (user.role === 'teacher' || settings.showPublicRankings !== false) && (
           <RankingsView
             currentUser={user}
             topics={topics}
@@ -486,8 +637,12 @@ export default function App() {
           />
         )}
 
+        {view === 'chat' && <FriendsChatView currentUser={user} />}
+
         {view === 'admin' && user.role === 'teacher' && (
           <TeacherAdminView topics={topics} onDataUpdated={refreshTopics} />
+        )}
+          </>
         )}
       </main>
     </div>

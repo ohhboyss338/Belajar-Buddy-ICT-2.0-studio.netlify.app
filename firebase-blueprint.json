@@ -294,7 +294,7 @@
     },
     "AppSettings": {
       "title": "AppSettings",
-      "description": "Teacher-controlled topic locks, notes gate toggle, and enabled games.",
+      "description": "Teacher-controlled whole-app configuration including topic locks, notes gate, game modes, maintenance mode, announcements, signup & ranking visibility, and quiz rules.",
       "type": "object",
       "properties": {
         "enabledTopics": {
@@ -306,12 +306,242 @@
         "enabledGames": {
           "type": "array"
         },
+        "maintenanceMode": {
+          "type": "boolean"
+        },
+        "maintenanceMessage": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "announcementText": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "allowStudentSignups": {
+          "type": "boolean"
+        },
+        "showPublicRankings": {
+          "type": "boolean"
+        },
+        "allowedQuestionFilter": {
+          "type": "string",
+          "enum": ["all", "mcq", "fill_blank", "mixed"]
+        },
+        "defaultQuestionCount": {
+          "type": "integer"
+        },
+        "maxQuestionCount": {
+          "type": "integer"
+        },
+        "secondsPerQuestion": {
+          "type": "integer"
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
         }
       },
       "required": ["enabledTopics", "requireNotesBeforeQuiz", "enabledGames", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII directory profile for classmate discovery and Friend Codes (strictly excludes email).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "teacher"]
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "friendCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "isDiscoverable": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "role", "className", "friendCode", "isDiscoverable", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Deterministic friend request and accepted friendship record keyed by sorted participant UIDs.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantIds": {
+          "type": "array"
+        },
+        "requesterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "requesterClass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "recipientName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "recipientClass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "participantIds",
+        "requesterId",
+        "recipientId",
+        "requesterName",
+        "requesterClass",
+        "recipientName",
+        "recipientClass",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Direct 1-on-1 chat thread metadata between two accepted friends.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantIds": {
+          "type": "array"
+        },
+        "lastMessageText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "lastMessageSenderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastMessageAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "participantIds",
+        "lastMessageText",
+        "lastMessageSenderId",
+        "lastMessageAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time chat message sent inside an accepted friendship thread.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chatId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantIds": {
+          "type": "array"
+        },
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "chatId", "participantIds", "senderId", "senderName", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -346,6 +576,22 @@
     "/settings/app": {
       "schema": { "$ref": "#/entities/AppSettings" },
       "description": "Global classroom settings configured by Teacher Admin."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Non-PII directory profiles for friend search and Friend Code lookup."
+    },
+    "/friendships/{friendshipId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Friend requests and accepted friendships keyed by sorted participant UIDs."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Direct chat thread metadata synced with accepted friendships."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time chat messages inside an accepted friend conversation."
     }
   }
 }

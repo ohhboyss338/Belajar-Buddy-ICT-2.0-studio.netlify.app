@@ -79,15 +79,15 @@ export function RankingsView({
         </button>
       </div>
 
-      {/* Topic Ranking Tabs */}
-      <div className="bg-[#0E2927] border border-[#1E4D48] rounded-xl p-2 flex items-center gap-1.5 overflow-x-auto">
+      {/* Topic Ranking Tabs (No-Swipe Mobile Grid) */}
+      <div className="bg-[#0E2927] border border-[#1E4D48] rounded-xl p-2 grid grid-cols-3 sm:grid-cols-4 md:flex md:flex-wrap items-center gap-1.5">
         <button
           type="button"
           onClick={() => setSelectedTopicTab('all')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+          className={`px-3 py-2 rounded-lg text-xs font-semibold text-center whitespace-nowrap transition-colors cursor-pointer ${
             selectedTopicTab === 'all'
               ? 'bg-[#14B8A6] text-[#051B19]'
-              : 'text-[#98BEB6] hover:bg-[#133633] hover:text-[#E9F5F2]'
+              : 'bg-[#091E1C] md:bg-transparent text-[#98BEB6] hover:bg-[#133633] hover:text-[#E9F5F2]'
           }`}
         >
           All Topics
@@ -97,10 +97,10 @@ export function RankingsView({
             key={t.id}
             type="button"
             onClick={() => setSelectedTopicTab(t.id)}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`px-3 py-2 rounded-lg text-xs font-semibold text-center whitespace-nowrap transition-colors cursor-pointer ${
               selectedTopicTab === t.id
                 ? 'bg-[#14B8A6] text-[#051B19]'
-                : 'text-[#98BEB6] hover:bg-[#133633] hover:text-[#E9F5F2]'
+                : 'bg-[#091E1C] md:bg-transparent text-[#98BEB6] hover:bg-[#133633] hover:text-[#E9F5F2]'
             }`}
           >
             Topic {t.id}

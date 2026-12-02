@@ -11,12 +11,14 @@ import type { QuizSubmitResponse } from '../../shared/types.ts';
 
 interface QuizResultsViewProps {
   result: QuizSubmitResponse;
+  showRankingsButton?: boolean;
   onBackToLearn: () => void;
   onViewRankings: () => void;
 }
 
 export function QuizResultsView({
   result,
+  showRankingsButton = true,
   onBackToLearn,
   onViewRankings
 }: QuizResultsViewProps) {
@@ -48,14 +50,16 @@ export function QuizResultsView({
           </div>
 
           <div className="flex flex-wrap gap-2.5">
-            <button
-              type="button"
-              onClick={onViewRankings}
-              className="px-4 py-2 rounded-lg border border-[#255A54] bg-[#091E1C] hover:bg-[#133633] text-sm font-medium text-[#E9F5F2] flex items-center gap-2 cursor-pointer"
-            >
-              <Trophy className="w-4 h-4 text-[#F59E0B]" />
-              <span>View Topic Rankings</span>
-            </button>
+            {showRankingsButton && (
+              <button
+                type="button"
+                onClick={onViewRankings}
+                className="px-4 py-2 rounded-lg border border-[#255A54] bg-[#091E1C] hover:bg-[#133633] text-sm font-medium text-[#E9F5F2] flex items-center gap-2 cursor-pointer"
+              >
+                <Trophy className="w-4 h-4 text-[#F59E0B]" />
+                <span>View Topic Rankings</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onBackToLearn}

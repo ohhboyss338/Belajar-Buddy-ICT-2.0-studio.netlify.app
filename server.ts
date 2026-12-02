@@ -784,14 +784,16 @@ async function startServer() {
       };
     });
 
-    const recentAttempts = [...db.attempts]
-      .sort((a, b) => b.completedAt.localeCompare(a.completedAt))
-      .slice(0, 100);
+    const allAttempts = [...db.attempts].sort((a, b) =>
+      b.completedAt.localeCompare(a.completedAt)
+    );
+    const recentAttempts = allAttempts.slice(0, 100);
 
     const payload: AdminOverviewResponse = {
       settings: db.settings,
       students: studentRows,
       recentAttempts,
+      allAttempts,
       totalQuestions: db.questions.length
     };
 

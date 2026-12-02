@@ -1,5 +1,7 @@
+import { deleteApp, initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
+  getAuth,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
@@ -12,6 +14,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getFirestore,
   query,
   serverTimestamp,
   setDoc,
@@ -42,11 +45,13 @@ import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   db,
   DEFAULT_TEACHER_CODE_DIGEST,
+  firebaseConfig,
   handleFirestoreError,
   mapFirebaseAuthError,
   OperationType,
   sha256Hex
 } from './firebase.ts';
+import { deriveFriendCode, syncPublicProfileForUser } from './chatApi.ts';
 
 export interface AuthResponse {
   user: PublicUser;
@@ -66,7 +71,17 @@ const DEFAULT_SETTINGS: AppSettings = {
     'tower_climb',
     'heart_quest',
     'pixel_boss'
-  ]
+  ],
+  maintenanceMode: false,
+  maintenanceMessage:
+    'Classroom workspace is currently paused by your teacher. Please check back shortly.',
+  announcementText: '',
+  allowStudentSignups: true,
+  showPublicRankings: true,
+  allowedQuestionFilter: 'all',
+  defaultQuestionCount: 10,
+  maxQuestionCount: 55,
+  secondsPerQuestion: 30
 };
 
 interface ActiveQuizSession {
@@ -178,6 +193,25 @@ async function fetchSettings(): Promise<AppSettings> {
       return { ...DEFAULT_SETTINGS };
     }
     const data = snap.data();
+    const allowedFilter =
+      data.allowedQuestionFilter === 'mcq' ||
+      data.allowedQuestionFilter === 'fill_blank' ||
+      data.allowedQuestionFilter === 'mixed'
+        ? data.allowedQuestionFilter
+        : 'all';
+    const maxQ =
+      typeof data.maxQuestionCount === 'number'
+        ? Math.max(10, Math.min(55, Math.floor(data.maxQuestionCount)))
+        : DEFAULT_SETTINGS.maxQuestionCount!;
+    const defaultQ =
+      typeof data.defaultQuestionCount === 'number'
+        ? Math.max(10, Math.min(maxQ, Math.floor(data.defaultQuestionCount)))
+        : Math.min(DEFAULT_SETTINGS.defaultQuestionCount!, maxQ);
+    const secPerQ =
+      typeof data.secondsPerQuestion === 'number'
+        ? Math.max(15, Math.min(120, Math.floor(data.secondsPerQuestion)))
+        : DEFAULT_SETTINGS.secondsPerQuestion!;
+
     return {
       enabledTopics: Array.isArray(data.enabledTopics)
         ? data.enabledTopics.filter((n): n is number => typeof n === 'number')
@@ -188,7 +222,31 @@ async function fetchSettings(): Promise<AppSettings> {
           : DEFAULT_SETTINGS.requireNotesBeforeQuiz,
       enabledGames: Array.isArray(data.enabledGames)
         ? (data.enabledGames.filter((g): g is QuizMode => typeof g === 'string') as QuizMode[])
-        : DEFAULT_SETTINGS.enabledGames
+        : DEFAULT_SETTINGS.enabledGames,
+      maintenanceMode:
+        typeof data.maintenanceMode === 'boolean'
+          ? data.maintenanceMode
+          : DEFAULT_SETTINGS.maintenanceMode,
+      maintenanceMessage:
+        typeof data.maintenanceMessage === 'string'
+          ? data.maintenanceMessage.slice(0, 300)
+          : DEFAULT_SETTINGS.maintenanceMessage,
+      announcementText:
+        typeof data.announcementText === 'string'
+          ? data.announcementText.slice(0, 300)
+          : DEFAULT_SETTINGS.announcementText,
+      allowStudentSignups:
+        typeof data.allowStudentSignups === 'boolean'
+          ? data.allowStudentSignups
+          : DEFAULT_SETTINGS.allowStudentSignups,
+      showPublicRankings:
+        typeof data.showPublicRankings === 'boolean'
+          ? data.showPublicRankings
+          : DEFAULT_SETTINGS.showPublicRankings,
+      allowedQuestionFilter: allowedFilter,
+      defaultQuestionCount: defaultQ,
+      maxQuestionCount: maxQ,
+      secondsPerQuestion: secPerQ
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -310,7 +368,10 @@ async function fetchPublicRankings(topicId?: number): Promise<RankingEntry[]> {
 export const api = {
   async getCurrentUserProfile(firebaseUser: FirebaseUser): Promise<PublicUser | null> {
     const existing = await fetchUserProfile(firebaseUser.uid);
-    if (existing) return existing;
+    if (existing) {
+      void syncPublicProfileForUser(existing).catch(() => {});
+      return existing;
+    }
 
     if (
       firebaseUser.email &&
@@ -318,6 +379,7 @@ export const api = {
       firebaseUser.emailVerified
     ) {
       const nowIso = new Date().toISOString();
+      const friendCode = await deriveFriendCode(firebaseUser.uid);
       const batch = writeBatch(db);
       batch.set(doc(db, 'admins', firebaseUser.uid), {
         uid: firebaseUser.uid,
@@ -339,6 +401,15 @@ export const api = {
         role: 'teacher',
         className: 'Teacher',
         createdAt: nowIso,
+        updatedAt: serverTimestamp()
+      });
+      batch.set(doc(db, 'publicProfiles', firebaseUser.uid), {
+        uid: adminProfile.id,
+        name: adminProfile.name,
+        role: 'teacher',
+        className: 'Teacher',
+        friendCode,
+        isDiscoverable: true,
         updatedAt: serverTimestamp()
       });
       try {
@@ -396,9 +467,22 @@ export const api = {
     try {
       const cred = await createUserWithEmailAndPassword(auth, email, password);
       createdUser = cred.user;
+
+      if (role === 'student') {
+        const currentSettings = await fetchSettings();
+        if (currentSettings.allowStudentSignups === false) {
+          await cred.user.delete().catch(() => {});
+          createdUser = null;
+          throw new Error(
+            'Student self-registration is currently paused by your teacher. Ask your teacher to add you to the student roster.'
+          );
+        }
+      }
+
       await updateProfile(cred.user, { displayName: name });
 
       const nowIso = new Date().toISOString();
+      const friendCode = await deriveFriendCode(cred.user.uid);
       const batch = writeBatch(db);
       if (role === 'teacher') {
         batch.set(doc(db, 'admins', cred.user.uid), {
@@ -414,6 +498,15 @@ export const api = {
         role,
         className,
         createdAt: nowIso,
+        updatedAt: serverTimestamp()
+      });
+      batch.set(doc(db, 'publicProfiles', cred.user.uid), {
+        uid: cred.user.uid,
+        name,
+        role,
+        className,
+        friendCode,
+        isDiscoverable: true,
         updatedAt: serverTimestamp()
       });
 
@@ -665,11 +758,27 @@ export const api = {
       fetchUserNotesMap(current.uid)
     ]);
 
+    if (settings.maintenanceMode && profile.role !== 'teacher') {
+      throw new Error(
+        settings.maintenanceMessage ||
+          'Classroom workspace is currently paused by your teacher.'
+      );
+    }
     if (!settings.enabledTopics.includes(topic.id) && profile.role !== 'teacher') {
       throw new Error('This topic is currently locked by your teacher.');
     }
     if (!settings.enabledGames.includes(payload.mode) && profile.role !== 'teacher') {
       throw new Error('This game mode is currently disabled by your teacher.');
+    }
+    if (
+      profile.role !== 'teacher' &&
+      settings.allowedQuestionFilter &&
+      settings.allowedQuestionFilter !== 'all' &&
+      payload.questionFilter !== settings.allowedQuestionFilter
+    ) {
+      throw new Error(
+        `Your teacher has restricted quizzes to ${settings.allowedQuestionFilter.replace('_', ' ')} format.`
+      );
     }
 
     const notesProgress = notesMap[topic.id];
@@ -683,7 +792,11 @@ export const api = {
       );
     }
 
-    const count = Math.max(10, Math.min(55, Math.floor(payload.questionCount)));
+    const maxCountForUser =
+      profile.role === 'teacher'
+        ? 55
+        : Math.max(10, Math.min(55, settings.maxQuestionCount ?? 55));
+    const count = Math.max(10, Math.min(maxCountForUser, Math.floor(payload.questionCount)));
     const pool = mergedQuestions.filter((q) => {
       if (q.topicId !== topic.id) return false;
       if (payload.questionFilter === 'mixed') return true;
@@ -789,7 +902,8 @@ export const api = {
     }
 
     const sessionId = generateId('sess');
-    const durationSeconds = Math.ceil((chosen.length / 10) * 5 * 60);
+    const secPerQ = Math.max(15, Math.min(120, settings.secondsPerQuestion ?? 30));
+    const durationSeconds = Math.ceil(chosen.length * secPerQ);
     const startedAtMs = Date.now();
 
     activeSessions.set(sessionId, {
@@ -950,13 +1064,42 @@ export const api = {
     ]);
 
     let studentDocs: PublicUser[] = [];
+    let allUsersList: PublicUser[] = [];
     try {
       const usersSnap = await getDocs(collection(db, 'users'));
-      studentDocs = usersSnap.docs
-        .map((d) => sanitizePublicUser(d.data(), d.id))
-        .filter((u) => u.role === 'student');
+      allUsersList = usersSnap.docs.map((d) => sanitizePublicUser(d.data(), d.id));
+      studentDocs = allUsersList.filter((u) => u.role === 'student');
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, 'users');
+    }
+
+    // Backfill missing publicProfiles for any pre-existing accounts so they appear in Add Friends search
+    try {
+      const pubSnap = await getDocs(
+        query(collection(db, 'publicProfiles'), where('isDiscoverable', '==', true))
+      );
+      const existingPubIds = new Set(pubSnap.docs.map((d) => d.id));
+      const missingProfiles = allUsersList.filter((u) => !existingPubIds.has(u.id));
+      if (missingProfiles.length > 0) {
+        for (let i = 0; i < missingProfiles.length; i += 400) {
+          const batch = writeBatch(db);
+          for (const u of missingProfiles.slice(i, i + 400)) {
+            const friendCode = await deriveFriendCode(u.id);
+            batch.set(doc(db, 'publicProfiles', u.id), {
+              uid: u.id,
+              name: u.name.trim().slice(0, 100) || 'Student',
+              role: u.role,
+              className: u.className.trim().slice(0, 64) || 'Unassigned',
+              friendCode,
+              isDiscoverable: true,
+              updatedAt: serverTimestamp()
+            });
+          }
+          await batch.commit();
+        }
+      }
+    } catch {
+      // Non-fatal directory backfill
     }
 
     const students: StudentCompletionRow[] = await Promise.all(
@@ -1033,6 +1176,7 @@ export const api = {
           createdAt: stu.createdAt,
           topicsCompletedCount,
           notesReadCount,
+          totalAttemptsCount: stuAttempts.length,
           averagePercentage,
           lastActiveAt,
           topicStatus
@@ -1042,14 +1186,16 @@ export const api = {
 
     students.sort((a, b) => a.name.localeCompare(b.name));
 
-    const recentAttempts = [...allRankings]
-      .sort((a, b) => b.completedAt.localeCompare(a.completedAt))
-      .slice(0, 40);
+    const allAttempts = [...allRankings].sort((a, b) =>
+      b.completedAt.localeCompare(a.completedAt)
+    );
+    const recentAttempts = allAttempts.slice(0, 40);
 
     return {
       settings,
       students,
       recentAttempts,
+      allAttempts,
       totalQuestions: mergedQuestions.length
     };
   },
@@ -1057,6 +1203,26 @@ export const api = {
   async updateAdminSettings(settingsPatch: Partial<AppSettings>): Promise<{ settings: AppSettings }> {
     requireCurrentUser();
     const current = await fetchSettings();
+    const maxQuestionCount =
+      typeof settingsPatch.maxQuestionCount === 'number'
+        ? Math.max(10, Math.min(55, Math.floor(settingsPatch.maxQuestionCount)))
+        : current.maxQuestionCount ?? 55;
+    const defaultQuestionCount =
+      typeof settingsPatch.defaultQuestionCount === 'number'
+        ? Math.max(10, Math.min(maxQuestionCount, Math.floor(settingsPatch.defaultQuestionCount)))
+        : Math.max(10, Math.min(maxQuestionCount, current.defaultQuestionCount ?? 10));
+    const secondsPerQuestion =
+      typeof settingsPatch.secondsPerQuestion === 'number'
+        ? Math.max(15, Math.min(120, Math.floor(settingsPatch.secondsPerQuestion)))
+        : current.secondsPerQuestion ?? 30;
+    const allowedQuestionFilter =
+      settingsPatch.allowedQuestionFilter === 'all' ||
+      settingsPatch.allowedQuestionFilter === 'mcq' ||
+      settingsPatch.allowedQuestionFilter === 'fill_blank' ||
+      settingsPatch.allowedQuestionFilter === 'mixed'
+        ? settingsPatch.allowedQuestionFilter
+        : current.allowedQuestionFilter ?? 'all';
+
     const next: AppSettings = {
       enabledTopics: Array.isArray(settingsPatch.enabledTopics)
         ? settingsPatch.enabledTopics
@@ -1067,7 +1233,31 @@ export const api = {
           : current.requireNotesBeforeQuiz,
       enabledGames: Array.isArray(settingsPatch.enabledGames)
         ? settingsPatch.enabledGames
-        : current.enabledGames
+        : current.enabledGames,
+      maintenanceMode:
+        typeof settingsPatch.maintenanceMode === 'boolean'
+          ? settingsPatch.maintenanceMode
+          : current.maintenanceMode ?? false,
+      maintenanceMessage:
+        typeof settingsPatch.maintenanceMessage === 'string'
+          ? settingsPatch.maintenanceMessage.slice(0, 300)
+          : (current.maintenanceMessage ?? '').slice(0, 300),
+      announcementText:
+        typeof settingsPatch.announcementText === 'string'
+          ? settingsPatch.announcementText.slice(0, 300)
+          : (current.announcementText ?? '').slice(0, 300),
+      allowStudentSignups:
+        typeof settingsPatch.allowStudentSignups === 'boolean'
+          ? settingsPatch.allowStudentSignups
+          : current.allowStudentSignups ?? true,
+      showPublicRankings:
+        typeof settingsPatch.showPublicRankings === 'boolean'
+          ? settingsPatch.showPublicRankings
+          : current.showPublicRankings ?? true,
+      allowedQuestionFilter,
+      defaultQuestionCount,
+      maxQuestionCount,
+      secondsPerQuestion
     };
 
     const path = 'settings/app';
@@ -1076,6 +1266,15 @@ export const api = {
         enabledTopics: next.enabledTopics,
         requireNotesBeforeQuiz: next.requireNotesBeforeQuiz,
         enabledGames: next.enabledGames,
+        maintenanceMode: next.maintenanceMode,
+        maintenanceMessage: next.maintenanceMessage,
+        announcementText: next.announcementText,
+        allowStudentSignups: next.allowStudentSignups,
+        showPublicRankings: next.showPublicRankings,
+        allowedQuestionFilter: next.allowedQuestionFilter,
+        defaultQuestionCount: next.defaultQuestionCount,
+        maxQuestionCount: next.maxQuestionCount,
+        secondsPerQuestion: next.secondsPerQuestion,
         updatedAt: serverTimestamp()
       });
       return { settings: next };
@@ -1256,31 +1455,318 @@ export const api = {
   ): Promise<{ ok: boolean }> {
     requireCurrentUser();
     try {
-      const [notesSnap, assignSnap, rankSnap] = await Promise.all([
+      const [notesSnap, assignSnap, rankSnap, friendSnap] = await Promise.all([
         getDocs(collection(db, 'users', userId, 'notesProgress')),
         getDocs(collection(db, 'users', userId, 'assignments')),
-        getDocs(query(collection(db, 'rankings'), where('isPublicRanking', '==', true)))
+        getDocs(query(collection(db, 'rankings'), where('isPublicRanking', '==', true))),
+        action === 'remove_account'
+          ? getDocs(
+              query(
+                collection(db, 'friendships'),
+                where('participantIds', 'array-contains', userId)
+              )
+            )
+          : Promise.resolve(null)
       ]);
 
+      const refsToDelete = [
+        ...notesSnap.docs.map((d) => d.ref),
+        ...assignSnap.docs.map((d) => d.ref),
+        ...rankSnap.docs.filter((d) => d.data().userId === userId).map((d) => d.ref),
+        ...(friendSnap ? friendSnap.docs.map((d) => d.ref) : [])
+      ];
+      if (action === 'remove_account') {
+        refsToDelete.push(doc(db, 'users', userId));
+        refsToDelete.push(doc(db, 'publicProfiles', userId));
+      }
+
+      for (let i = 0; i < refsToDelete.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const ref of refsToDelete.slice(i, i + 400)) {
+          batch.delete(ref);
+        }
+        await batch.commit();
+      }
+
+      return { ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `users/${userId}`);
+    }
+  },
+
+  async createRosterStudent(payload: {
+    name: string;
+    email: string;
+    password: string;
+    className: string;
+  }): Promise<{ student: PublicUser }> {
+    requireCurrentUser();
+    const name = payload.name.trim().slice(0, 100);
+    const email = payload.email.trim().toLowerCase().slice(0, 254);
+    const password = payload.password;
+    const className = payload.className.trim().slice(0, 64);
+
+    if (name.length < 2) {
+      throw new Error('Student full name must be at least 2 characters.');
+    }
+    if (!email || !email.includes('@')) {
+      throw new Error('Please enter a valid student email address.');
+    }
+    if (password.length < 6) {
+      throw new Error('Initial password must be at least 6 characters long.');
+    }
+    if (!className) {
+      throw new Error('Please enter a class name (e.g. 10A).');
+    }
+
+    const secondaryApp = initializeApp(firebaseConfig, `roster-create-${Date.now()}`);
+    const secondaryAuth = getAuth(secondaryApp);
+    const secondaryDb = firebaseConfig.firestoreDatabaseId
+      ? getFirestore(secondaryApp, firebaseConfig.firestoreDatabaseId)
+      : getFirestore(secondaryApp);
+
+    try {
+      const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+      await updateProfile(cred.user, { displayName: name });
+      const nowIso = new Date().toISOString();
+      const friendCode = await deriveFriendCode(cred.user.uid);
+
+      try {
+        const rosterBatch = writeBatch(secondaryDb);
+        rosterBatch.set(doc(secondaryDb, 'users', cred.user.uid), {
+          uid: cred.user.uid,
+          name,
+          email,
+          role: 'student',
+          className,
+          createdAt: nowIso,
+          updatedAt: serverTimestamp()
+        });
+        rosterBatch.set(doc(secondaryDb, 'publicProfiles', cred.user.uid), {
+          uid: cred.user.uid,
+          name,
+          role: 'student',
+          className,
+          friendCode,
+          isDiscoverable: true,
+          updatedAt: serverTimestamp()
+        });
+        await rosterBatch.commit();
+      } catch (fsErr) {
+        await cred.user.delete().catch(() => {});
+        handleFirestoreError(fsErr, OperationType.CREATE, `users/${cred.user.uid}`);
+      }
+
+      await signOut(secondaryAuth).catch(() => {});
+
+      return {
+        student: {
+          id: cred.user.uid,
+          name,
+          email,
+          role: 'student',
+          className,
+          createdAt: nowIso
+        }
+      };
+    } catch (err) {
+      throw new Error(
+        mapFirebaseAuthError(err, 'Unable to add student to roster.')
+      );
+    } finally {
+      await deleteApp(secondaryApp).catch(() => {});
+    }
+  },
+
+  async updateRosterStudent(
+    userId: string,
+    payload: { name: string; className: string }
+  ): Promise<{ ok: boolean }> {
+    requireCurrentUser();
+    const name = payload.name.trim().slice(0, 100);
+    const className = payload.className.trim().slice(0, 64);
+    if (name.length < 2) {
+      throw new Error('Student name must be at least 2 characters.');
+    }
+    if (!className) {
+      throw new Error('Class name is required.');
+    }
+
+    const userRef = doc(db, 'users', userId);
+    let existingData: Record<string, unknown> | undefined;
+    try {
+      const snap = await getDoc(userRef);
+      if (!snap.exists()) {
+        throw new Error('Student record not found.');
+      }
+      existingData = snap.data();
+    } catch (error) {
+      if (error instanceof Error && error.message === 'Student record not found.') {
+        throw error;
+      }
+      handleFirestoreError(error, OperationType.GET, `users/${userId}`);
+    }
+
+    try {
+      const friendCode = await deriveFriendCode(userId);
+      const role = existingData?.role === 'teacher' ? 'teacher' : 'student';
       const batch = writeBatch(db);
-      for (const d of notesSnap.docs) {
-        batch.delete(d.ref);
+      batch.update(userRef, {
+        uid: String(existingData?.uid || userId),
+        name,
+        email: String(existingData?.email || ''),
+        role,
+        className,
+        createdAt: String(existingData?.createdAt || new Date().toISOString()),
+        updatedAt: serverTimestamp()
+      });
+      batch.set(doc(db, 'publicProfiles', userId), {
+        uid: userId,
+        name,
+        role,
+        className,
+        friendCode,
+        isDiscoverable: true,
+        updatedAt: serverTimestamp()
+      });
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${userId}`);
+    }
+
+    try {
+      const rankSnap = await getDocs(
+        query(collection(db, 'rankings'), where('isPublicRanking', '==', true))
+      );
+      const matching = rankSnap.docs.filter((d) => d.data().userId === userId);
+      for (let i = 0; i < matching.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const rDoc of matching.slice(i, i + 400)) {
+          batch.update(rDoc.ref, {
+            studentName: name,
+            className
+          });
+        }
+        await batch.commit();
       }
-      for (const d of assignSnap.docs) {
-        batch.delete(d.ref);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, 'rankings');
+    }
+
+    return { ok: true };
+  },
+
+  async setStudentTopicNotes(
+    userId: string,
+    topicId: number,
+    completed: boolean
+  ): Promise<{ ok: boolean }> {
+    requireCurrentUser();
+    const topic = SYLLABUS_TOPICS.find((t) => t.id === topicId);
+    if (!topic) {
+      throw new Error('Topic not found.');
+    }
+    const path = `users/${userId}/notesProgress/${topicId}`;
+    const ref = doc(db, 'users', userId, 'notesProgress', String(topicId));
+    try {
+      if (!completed) {
+        await deleteDoc(ref);
+        return { ok: true };
       }
-      for (const d of rankSnap.docs) {
-        if (d.data().userId === userId) {
+      const existingSnap = await getDoc(ref);
+      const branchIds = topic.branches.map((b) => b.id);
+      const completedAt = new Date().toISOString();
+      if (existingSnap.exists()) {
+        await updateDoc(ref, {
+          readNodeIds: branchIds,
+          completed: true,
+          completedAt,
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        await setDoc(ref, {
+          uid: userId,
+          topicId,
+          readNodeIds: branchIds,
+          completed: true,
+          completedAt,
+          updatedAt: serverTimestamp()
+        });
+      }
+      return { ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  },
+
+  async resetStudentTopicAssignments(
+    userId: string,
+    topicId: number
+  ): Promise<{ ok: boolean }> {
+    requireCurrentUser();
+    const path = `users/${userId}/assignments/${topicId}`;
+    try {
+      await deleteDoc(doc(db, 'users', userId, 'assignments', String(topicId)));
+      return { ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  },
+
+  async deleteRankingAttempt(attemptId: string): Promise<{ ok: boolean }> {
+    requireCurrentUser();
+    const path = `rankings/${attemptId}`;
+    try {
+      await deleteDoc(doc(db, 'rankings', attemptId));
+      return { ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  },
+
+  async clearRankings(topicId?: number): Promise<{ deletedCount: number }> {
+    requireCurrentUser();
+    const path = 'rankings';
+    try {
+      const qRef =
+        typeof topicId === 'number'
+          ? query(
+              collection(db, 'rankings'),
+              where('isPublicRanking', '==', true),
+              where('topicId', '==', topicId)
+            )
+          : query(collection(db, 'rankings'), where('isPublicRanking', '==', true));
+      const snap = await getDocs(qRef);
+      for (let i = 0; i < snap.docs.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const d of snap.docs.slice(i, i + 400)) {
           batch.delete(d.ref);
         }
+        await batch.commit();
       }
-      if (action === 'remove_account') {
-        batch.delete(doc(db, 'users', userId));
+      return { deletedCount: snap.docs.length };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  },
+
+  async resetGlobalQuestionUsage(topicId?: number): Promise<{ ok: boolean }> {
+    requireCurrentUser();
+    const targetTopics =
+      typeof topicId === 'number' ? [topicId] : SYLLABUS_TOPICS.map((t) => t.id);
+    try {
+      const batch = writeBatch(db);
+      for (const id of targetTopics) {
+        batch.delete(doc(db, 'questionUsage', String(id)));
       }
       await batch.commit();
       return { ok: true };
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `users/${userId}`);
+      handleFirestoreError(
+        error,
+        OperationType.DELETE,
+        typeof topicId === 'number' ? `questionUsage/${topicId}` : 'questionUsage'
+      );
     }
   }
 };

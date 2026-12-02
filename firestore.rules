@@ -165,13 +165,114 @@ service cloud.firestore {
 
     function isValidSettings(data) {
       return data.keys().hasAll(['enabledTopics', 'requireNotesBeforeQuiz', 'enabledGames', 'updatedAt'])
-        && data.keys().hasOnly(['enabledTopics', 'requireNotesBeforeQuiz', 'enabledGames', 'updatedAt'])
+        && data.keys().hasOnly([
+          'enabledTopics', 'requireNotesBeforeQuiz', 'enabledGames',
+          'maintenanceMode', 'maintenanceMessage', 'announcementText',
+          'allowStudentSignups', 'showPublicRankings', 'allowedQuestionFilter',
+          'defaultQuestionCount', 'maxQuestionCount', 'secondsPerQuestion',
+          'updatedAt'
+        ])
         && data.enabledTopics is list && data.enabledTopics.size() <= 11
         && (data.enabledTopics.size() == 0 || data.enabledTopics[0] is int)
         && data.requireNotesBeforeQuiz is bool
         && data.enabledGames is list && data.enabledGames.size() <= 6
         && (data.enabledGames.size() == 0 || data.enabledGames[0] is string)
+        && (!('maintenanceMode' in data) || data.maintenanceMode is bool)
+        && (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300))
+        && (!('announcementText' in data) || (data.announcementText is string && data.announcementText.size() <= 300))
+        && (!('allowStudentSignups' in data) || data.allowStudentSignups is bool)
+        && (!('showPublicRankings' in data) || data.showPublicRankings is bool)
+        && (!('allowedQuestionFilter' in data) || data.allowedQuestionFilter in ['all', 'mcq', 'fill_blank', 'mixed'])
+        && (!('defaultQuestionCount' in data) || (data.defaultQuestionCount is int && data.defaultQuestionCount >= 10 && data.defaultQuestionCount <= 55))
+        && (!('maxQuestionCount' in data) || (data.maxQuestionCount is int && data.maxQuestionCount >= 10 && data.maxQuestionCount <= 55))
+        && (!('secondsPerQuestion' in data) || (data.secondsPerQuestion is int && data.secondsPerQuestion >= 15 && data.secondsPerQuestion <= 120))
         && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'name', 'role', 'className', 'friendCode', 'isDiscoverable', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'role', 'className', 'friendCode', 'isDiscoverable', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidRole(data.role)
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 64
+        && data.friendCode is string && data.friendCode.size() >= 4 && data.friendCode.size() <= 16
+        && data.friendCode.matches('^[A-Z0-9\\-]+$')
+        && data.isDiscoverable is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPairParticipants(participants, pairId) {
+      return participants is list
+        && participants.size() == 2
+        && participants[0] is string && isValidId(participants[0])
+        && participants[1] is string && isValidId(participants[1])
+        && participants[0] < participants[1]
+        && pairId == participants[0] + '_' + participants[1];
+    }
+
+    function isValidFriendship(data, friendshipId) {
+      return data.keys().hasAll([
+          'id', 'participantIds', 'requesterId', 'recipientId',
+          'requesterName', 'requesterClass', 'recipientName', 'recipientClass',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'participantIds', 'requesterId', 'recipientId',
+          'requesterName', 'requesterClass', 'recipientName', 'recipientClass',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == friendshipId && isValidId(data.id)
+        && isValidPairParticipants(data.participantIds, friendshipId)
+        && data.requesterId is string && isValidId(data.requesterId)
+        && data.recipientId is string && isValidId(data.recipientId)
+        && data.requesterId != data.recipientId
+        && data.requesterId in data.participantIds
+        && data.recipientId in data.participantIds
+        && data.requesterName is string && data.requesterName.size() >= 2 && data.requesterName.size() <= 100
+        && data.requesterClass is string && data.requesterClass.size() >= 1 && data.requesterClass.size() <= 64
+        && data.recipientName is string && data.recipientName.size() >= 2 && data.recipientName.size() <= 100
+        && data.recipientClass is string && data.recipientClass.size() >= 1 && data.recipientClass.size() <= 64
+        && data.status in ['pending', 'accepted']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isAcceptedFriendship(chatId) {
+      return exists(/databases/$(database)/documents/friendships/$(chatId))
+        && get(/databases/$(database)/documents/friendships/$(chatId)).data.status == 'accepted'
+        && request.auth.uid in get(/databases/$(database)/documents/friendships/$(chatId)).data.participantIds;
+    }
+
+    function isValidChatThread(data, chatId) {
+      return data.keys().hasAll([
+          'id', 'participantIds', 'lastMessageText', 'lastMessageSenderId', 'lastMessageAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'participantIds', 'lastMessageText', 'lastMessageSenderId', 'lastMessageAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == chatId && isValidId(data.id)
+        && isValidPairParticipants(data.participantIds, chatId)
+        && data.lastMessageText is string && data.lastMessageText.size() >= 1 && data.lastMessageText.size() <= 1000
+        && data.lastMessageSenderId is string && data.lastMessageSenderId in data.participantIds
+        && data.lastMessageAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, chatId, messageId) {
+      return data.keys().hasAll([
+          'id', 'chatId', 'participantIds', 'senderId', 'senderName', 'text', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'chatId', 'participantIds', 'senderId', 'senderName', 'text', 'createdAt'
+        ])
+        && data.id is string && data.id == messageId && isValidId(data.id)
+        && data.chatId is string && data.chatId == chatId && isValidId(data.chatId)
+        && isValidPairParticipants(data.participantIds, chatId)
+        && data.senderId is string && data.senderId == request.auth.uid && data.senderId in data.participantIds
+        && data.senderName is string && data.senderName.size() >= 2 && data.senderName.size() <= 100
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is timestamp;
     }
 
     // ---------- Connection Check ----------
@@ -350,10 +451,146 @@ service cloud.firestore {
         && isValidSettings(incoming())
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'enabledTopics', 'requireNotesBeforeQuiz', 'enabledGames', 'updatedAt'
+          'enabledTopics', 'requireNotesBeforeQuiz', 'enabledGames',
+          'maintenanceMode', 'maintenanceMessage', 'announcementText',
+          'allowStudentSignups', 'showPublicRankings', 'allowedQuestionFilter',
+          'defaultQuestionCount', 'maxQuestionCount', 'secondsPerQuestion',
+          'updatedAt'
         ]);
 
       allow delete: if false;
+    }
+
+    // ---------- Non-PII Classmate Directory Profiles ----------
+    match /publicProfiles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn() && existing().isDiscoverable == true;
+
+      allow create: if isValidId(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().updatedAt == request.time
+        && (isOwner(userId) || isAdmin())
+        && (
+          incoming().role == 'student'
+          || isAdmin()
+          || exists(/databases/$(database)/documents/admins/$(userId))
+        );
+
+      allow update: if isValidId(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'className', 'friendCode', 'isDiscoverable', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ---------- Friendships & Friend Requests ----------
+    match /friendships/{friendshipId} {
+      allow get: if isValidId(friendshipId)
+        && isSignedIn()
+        && (request.auth.uid in existing().participantIds || isAdmin());
+      allow list: if isSignedIn()
+        && (request.auth.uid in existing().participantIds || isAdmin());
+
+      allow create: if isValidId(friendshipId)
+        && isSignedIn()
+        && isValidFriendship(incoming(), friendshipId)
+        && incoming().requesterId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/publicProfiles/$(incoming().requesterId))
+        && exists(/databases/$(database)/documents/publicProfiles/$(incoming().recipientId));
+
+      allow update: if isValidId(friendshipId)
+        && isSignedIn()
+        && isValidFriendship(incoming(), friendshipId)
+        && incoming().id == existing().id
+        && incoming().participantIds == existing().participantIds
+        && incoming().requesterId == existing().requesterId
+        && incoming().recipientId == existing().recipientId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == existing().recipientId
+            && existing().status == 'pending'
+            && incoming().status == 'accepted'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(friendshipId)
+        && isSignedIn()
+        && (request.auth.uid in existing().participantIds || isAdmin());
+    }
+
+    // ---------- Direct Friend Chats & Messages ----------
+    match /chats/{chatId} {
+      allow get: if isValidId(chatId)
+        && isSignedIn()
+        && (request.auth.uid in existing().participantIds || isAdmin());
+      allow list: if isSignedIn()
+        && (request.auth.uid in existing().participantIds || isAdmin());
+
+      allow create: if isValidId(chatId)
+        && isSignedIn()
+        && isValidChatThread(incoming(), chatId)
+        && incoming().lastMessageSenderId == request.auth.uid
+        && incoming().lastMessageAt == request.time
+        && incoming().updatedAt == request.time
+        && isAcceptedFriendship(chatId);
+
+      allow update: if isValidId(chatId)
+        && isSignedIn()
+        && isValidChatThread(incoming(), chatId)
+        && incoming().id == existing().id
+        && incoming().participantIds == existing().participantIds
+        && incoming().lastMessageSenderId == request.auth.uid
+        && incoming().lastMessageAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageText', 'lastMessageSenderId', 'lastMessageAt', 'updatedAt'])
+        && isAcceptedFriendship(chatId);
+
+      allow delete: if isValidId(chatId)
+        && isSignedIn()
+        && (request.auth.uid in existing().participantIds || isAdmin());
+
+      match /messages/{messageId} {
+        allow get: if isValidId(chatId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && (request.auth.uid in existing().participantIds || isAdmin());
+        allow list: if isValidId(chatId)
+          && isSignedIn()
+          && (request.auth.uid in existing().participantIds || isAdmin());
+
+        allow create: if isValidId(chatId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && isValidChatMessage(incoming(), chatId, messageId)
+          && incoming().createdAt == request.time
+          && isAcceptedFriendship(chatId)
+          && incoming().participantIds == get(/databases/$(database)/documents/friendships/$(chatId)).data.participantIds
+          && existsAfter(/databases/$(database)/documents/chats/$(chatId))
+          && getAfter(/databases/$(database)/documents/chats/$(chatId)).data.lastMessageSenderId == request.auth.uid;
+
+        allow update: if false;
+
+        allow delete: if isValidId(chatId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && (request.auth.uid in existing().participantIds || isAdmin());
+      }
     }
   }
 }

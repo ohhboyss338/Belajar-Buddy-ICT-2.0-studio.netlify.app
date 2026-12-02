@@ -66,6 +66,15 @@ export interface AppSettings {
   enabledTopics: number[];
   requireNotesBeforeQuiz: boolean;
   enabledGames: QuizMode[];
+  maintenanceMode?: boolean;
+  maintenanceMessage?: string;
+  announcementText?: string;
+  allowStudentSignups?: boolean;
+  showPublicRankings?: boolean;
+  allowedQuestionFilter?: 'all' | QuizQuestionFilter;
+  defaultQuestionCount?: number;
+  maxQuestionCount?: number;
+  secondsPerQuestion?: number;
 }
 
 export interface QuestionItem {
@@ -164,6 +173,7 @@ export interface StudentCompletionRow {
   createdAt: string;
   topicsCompletedCount: number;
   notesReadCount: number;
+  totalAttemptsCount?: number;
   averagePercentage: number | null;
   lastActiveAt: string | null;
   topicStatus: Record<number, StudentTopicStatus>;
@@ -173,5 +183,52 @@ export interface AdminOverviewResponse {
   settings: AppSettings;
   students: StudentCompletionRow[];
   recentAttempts: RankingEntry[];
+  allAttempts: RankingEntry[];
   totalQuestions: number;
 }
+
+export type FriendshipStatus = 'pending' | 'accepted';
+
+export interface PublicChatProfile {
+  uid: string;
+  name: string;
+  role: UserRole;
+  className: string;
+  friendCode: string;
+  isDiscoverable: boolean;
+  updatedAtMs: number;
+}
+
+export interface FriendshipRecord {
+  id: string;
+  participantIds: [string, string];
+  requesterId: string;
+  recipientId: string;
+  requesterName: string;
+  requesterClass: string;
+  recipientName: string;
+  recipientClass: string;
+  status: FriendshipStatus;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface ChatThread {
+  id: string;
+  participantIds: [string, string];
+  lastMessageText: string;
+  lastMessageSenderId: string;
+  lastMessageAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  chatId: string;
+  participantIds: [string, string];
+  senderId: string;
+  senderName: string;
+  text: string;
+  createdAtMs: number;
+}
+

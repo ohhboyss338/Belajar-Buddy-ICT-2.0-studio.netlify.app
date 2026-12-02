@@ -36,6 +36,10 @@ export default defineConfig(() => {
                 test: /node_modules[\\/]firebase/,
               },
               {
+                name: 'three',
+                test: /node_modules[\\/]three/,
+              },
+              {
                 name: 'vendor',
                 test: /node_modules[\\/](react|react-dom|lucide-react|motion)/,
               },

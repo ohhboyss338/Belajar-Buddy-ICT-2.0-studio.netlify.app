@@ -18,7 +18,7 @@ export const BOOTSTRAPPED_ADMIN_EMAIL = 'ohhboyss338@gmail.com';
 
 const env = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
 
-const firebaseConfig: FirebaseOptions & { firestoreDatabaseId?: string } = {
+export const firebaseConfig: FirebaseOptions & { firestoreDatabaseId?: string } = {
   apiKey: env.VITE_FIREBASE_API_KEY || appletConfig.apiKey,
   authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || appletConfig.authDomain,
   projectId: env.VITE_FIREBASE_PROJECT_ID || appletConfig.projectId,

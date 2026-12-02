@@ -87,9 +87,22 @@ export function QuizSetupPanel({
   starting,
   onStartQuiz
 }: QuizSetupPanelProps) {
-  const [questionFilter, setQuestionFilter] = useState<QuizQuestionFilter>('mixed');
-  const [questionCount, setQuestionCount] = useState<number>(10);
+  const lockedFilter =
+    userRole !== 'teacher' &&
+    settings.allowedQuestionFilter &&
+    settings.allowedQuestionFilter !== 'all'
+      ? settings.allowedQuestionFilter
+      : null;
+
+  const [questionFilter, setQuestionFilter] = useState<QuizQuestionFilter>(
+    lockedFilter || 'mixed'
+  );
+  const [questionCount, setQuestionCount] = useState<number>(
+    settings.defaultQuestionCount ?? 10
+  );
   const [mode, setMode] = useState<QuizMode>('heart_quest');
+
+  const activeFilter: QuizQuestionFilter = lockedFilter || questionFilter;
 
   const notesLocked =
     userRole !== 'teacher' &&
@@ -99,15 +112,20 @@ export function QuizSetupPanel({
   const topicDisabled = userRole !== 'teacher' && !topic.enabled;
 
   const availablePool =
-    questionFilter === 'mcq'
+    activeFilter === 'mcq'
       ? topic.questionCounts.mcq
-      : questionFilter === 'fill_blank'
+      : activeFilter === 'fill_blank'
         ? topic.questionCounts.fill_blank
         : topic.questionCounts.total;
 
-  const maxAllowed = Math.min(55, Math.max(10, availablePool));
-  const effectiveCount = Math.min(questionCount, maxAllowed);
-  const totalSeconds = effectiveCount * 30;
+  const teacherMax =
+    userRole === 'teacher'
+      ? 55
+      : Math.max(10, Math.min(55, settings.maxQuestionCount ?? 55));
+  const maxAllowed = Math.min(teacherMax, Math.max(10, availablePool));
+  const effectiveCount = Math.max(10, Math.min(questionCount, maxAllowed));
+  const secPerQ = Math.max(15, Math.min(120, settings.secondsPerQuestion ?? 30));
+  const totalSeconds = effectiveCount * secPerQ;
   const mins = Math.floor(totalSeconds / 60);
   const secs = totalSeconds % 60;
   const formattedTime = `${mins}:${String(secs).padStart(2, '0')}`;
@@ -138,7 +156,7 @@ export function QuizSetupPanel({
         <div className="flex items-center gap-2 text-sm text-[#E9F5F2] font-mono tabular-nums bg-[#091E1C] px-3.5 py-2 rounded-lg border border-[#255A54]">
           <Clock className="w-4 h-4 text-[#5EEAD4]" />
           <span>Timer: {formattedTime}</span>
-          <span className="text-[#98BEB6] text-xs">(5 min / 10 Qs)</span>
+          <span className="text-[#98BEB6] text-xs">({secPerQ}s / Q)</span>
         </div>
       </div>
 
@@ -163,28 +181,41 @@ export function QuizSetupPanel({
         {/* Question Type + Count */}
         <div className="lg:col-span-5 space-y-5">
           <div>
-            <label className="block text-sm font-medium text-[#E9F5F2] mb-2">
-              1. Question Format
-            </label>
+            <div className="flex items-center justify-between mb-2">
+              <label className="block text-sm font-medium text-[#E9F5F2]">
+                1. Question Format
+              </label>
+              {lockedFilter && (
+                <span className="text-[11px] font-medium text-[#FBBF24]">
+                  Set by Teacher
+                </span>
+              )}
+            </div>
             <div className="grid grid-cols-3 gap-2 p-1 bg-[#091E1C] border border-[#1E4D48] rounded-lg">
               {[
                 { id: 'mcq' as const, label: 'MCQ' },
                 { id: 'fill_blank' as const, label: 'Fill Blank' },
                 { id: 'mixed' as const, label: 'Mixed' }
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setQuestionFilter(opt.id)}
-                  className={`py-2 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    questionFilter === opt.id
-                      ? 'bg-[#16423E] text-[#5EEAD4]'
-                      : 'text-[#98BEB6] hover:text-[#E9F5F2]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              ].map((opt) => {
+                const disabledOpt = Boolean(lockedFilter && lockedFilter !== opt.id);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={disabledOpt}
+                    onClick={() => setQuestionFilter(opt.id)}
+                    className={`py-2 px-3 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                      activeFilter === opt.id
+                        ? 'bg-[#16423E] text-[#5EEAD4] cursor-pointer'
+                        : disabledOpt
+                          ? 'text-[#4D716A] opacity-50 cursor-not-allowed'
+                          : 'text-[#98BEB6] hover:text-[#E9F5F2] cursor-pointer'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -194,7 +225,7 @@ export function QuizSetupPanel({
                 htmlFor="question-count-range"
                 className="text-sm font-medium text-[#E9F5F2]"
               >
-                2. Number of Questions (10–55)
+                2. Number of Questions (10–{maxAllowed})
               </label>
               <span className="font-mono tabular-nums text-sm font-semibold text-[#5EEAD4]">
                 {effectiveCount} Questions
@@ -300,7 +331,7 @@ export function QuizSetupPanel({
             onStartQuiz({
               topicId: topic.id,
               questionCount: effectiveCount,
-              questionFilter,
+              questionFilter: activeFilter,
               mode: activeMode
             })
           }
