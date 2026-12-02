@@ -323,7 +323,7 @@ export function AuthView({ onAuthenticated, onAuthPendingChange }: AuthViewProps
                   autoComplete="email"
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="you@school.edu"
+                  placeholder="Enter your email address"
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#255A54] bg-[#091E1C] text-[#E9F5F2] placeholder-[#658C84] text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6] focus:border-[#14B8A6]"
                 />
               </div>
@@ -383,7 +383,7 @@ export function AuthView({ onAuthenticated, onAuthPendingChange }: AuthViewProps
                   autoComplete="email"
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="teacher@school.edu"
+                  placeholder="Enter your teacher email address"
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#255A54] bg-[#091E1C] text-[#E9F5F2] placeholder-[#658C84] text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6] focus:border-[#14B8A6]"
                 />
               </div>
@@ -478,7 +478,7 @@ export function AuthView({ onAuthenticated, onAuthPendingChange }: AuthViewProps
                   required
                   value={signupName}
                   onChange={(e) => setSignupName(e.target.value)}
-                  placeholder="e.g. Aisyah Rahman"
+                  placeholder="Enter your full name"
                   className="w-full px-3.5 py-2 rounded-lg border border-[#255A54] bg-[#091E1C] text-[#E9F5F2] placeholder-[#658C84] text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]"
                 />
               </div>
@@ -493,7 +493,7 @@ export function AuthView({ onAuthenticated, onAuthPendingChange }: AuthViewProps
                   autoComplete="email"
                   value={signupEmail}
                   onChange={(e) => setSignupEmail(e.target.value)}
-                  placeholder="you@school.edu"
+                  placeholder="Enter your email address"
                   className="w-full px-3.5 py-2 rounded-lg border border-[#255A54] bg-[#091E1C] text-[#E9F5F2] placeholder-[#658C84] text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]"
                 />
               </div>
@@ -506,7 +506,7 @@ export function AuthView({ onAuthenticated, onAuthPendingChange }: AuthViewProps
                     required
                     value={signupClass}
                     onChange={(e) => setSignupClass(e.target.value)}
-                    placeholder="e.g. 10A or 4 Science"
+                    placeholder="Enter your class"
                     className="w-full px-3.5 py-2 rounded-lg border border-[#255A54] bg-[#091E1C] text-[#E9F5F2] placeholder-[#658C84] text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]"
                   />
                 </div>
@@ -588,7 +588,7 @@ export function AuthView({ onAuthenticated, onAuthPendingChange }: AuthViewProps
                     autoComplete="email"
                     value={recEmail}
                     onChange={(e) => setRecEmail(e.target.value)}
-                    placeholder="you@school.edu"
+                    placeholder="Enter your registered email address"
                     className="w-full px-3.5 py-2 rounded-lg border border-[#255A54] bg-[#091E1C] text-[#E9F5F2] placeholder-[#658C84] text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]"
                   />
                 </div>

@@ -92,7 +92,7 @@ async function startServer() {
         return;
       }
       if (role === 'student' && (className.length < 1 || className.length > 30)) {
-        res.status(400).json({ error: 'Students must enter their class (e.g. 4A or 10 ICT).' });
+        res.status(400).json({ error: 'Students must enter their class.' });
         return;
       }
       if (role === 'teacher' && !verifyTeacherCode(teacherCode)) {

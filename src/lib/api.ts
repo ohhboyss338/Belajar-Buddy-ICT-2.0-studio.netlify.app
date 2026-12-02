@@ -448,7 +448,7 @@ export const api = {
       throw new Error('Password must be at least 6 characters long.');
     }
     if (role === 'student' && !className) {
-      throw new Error('Please enter your class (e.g. 10A).');
+      throw new Error('Please enter your class.');
     }
 
     let teacherDigest = '';
@@ -1516,7 +1516,7 @@ export const api = {
       throw new Error('Initial password must be at least 6 characters long.');
     }
     if (!className) {
-      throw new Error('Please enter a class name (e.g. 10A).');
+      throw new Error('Please enter a class name.');
     }
 
     const secondaryApp = initializeApp(firebaseConfig, `roster-create-${Date.now()}`);
