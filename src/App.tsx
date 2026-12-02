@@ -38,11 +38,30 @@ import { chatApi } from './lib/chatApi.ts';
 
 type AppView = 'learn' | 'hardware3d' | 'rankings' | 'chat' | 'admin';
 
+const VIEW_TO_PATH: Record<AppView, string> = {
+  learn: '/',
+  hardware3d: '/hardware3d',
+  rankings: '/rankings',
+  chat: '/friends',
+  admin: '/admin'
+};
+
+function resolveViewFromPathname(pathname: string): AppView {
+  const clean = pathname.replace(/\/+$/, '').toLowerCase();
+  if (clean === '/hardware3d' || clean === '/hardware' || clean === '/3d') return 'hardware3d';
+  if (clean === '/rankings') return 'rankings';
+  if (clean === '/friends' || clean === '/chat') return 'chat';
+  if (clean === '/admin') return 'admin';
+  return 'learn';
+}
+
 export default function App() {
   const [user, setUser] = useState<PublicUser | null>(null);
   const [authInitializing, setAuthInitializing] = useState(true);
   const authPendingRef = useRef(false);
-  const [view, setView] = useState<AppView>('learn');
+  const [view, setView] = useState<AppView>(() =>
+    typeof window !== 'undefined' ? resolveViewFromPathname(window.location.pathname) : 'learn'
+  );
   const [topics, setTopics] = useState<TopicSummaryForUser[]>([]);
   const [settings, setSettings] = useState<AppSettings>({
     enabledTopics: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
@@ -132,6 +151,26 @@ export default function App() {
       void refreshTopics();
     }
   }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    if (view === 'admin' && user.role !== 'teacher') {
+      setView('learn');
+      return;
+    }
+    const targetPath = VIEW_TO_PATH[view] || '/';
+    if (window.location.pathname !== targetPath) {
+      window.history.replaceState(null, '', targetPath);
+    }
+  }, [user, view]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setView(resolveViewFromPathname(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   useEffect(() => {
     if (!user) {

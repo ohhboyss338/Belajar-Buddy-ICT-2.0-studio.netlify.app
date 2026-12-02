@@ -1,5 +1,11 @@
 node_modules
 dist
-/data
+/data/
+!/server/data/
+!/server/data/**
+!/src/data/
 .env
+.env.local
+.env.*.local
 *.log
+.DS_Store
